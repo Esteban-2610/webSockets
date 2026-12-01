@@ -44,41 +44,61 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 1. CONEXIÓN A NAMESPACES DE SOCKET.IO
   console.log(`[App] Conectando a Namespaces para la sala: ${roomId}`);
-  
-  // Namespace /board para la pizarra colaborativa
-  const boardSocket = io('/board');
-  
-  // Namespace /signaling para la señalización WebRTC
-  const signalingSocket = io('/signaling');
 
-  // Unirse a la sala en el namespace /board
-  boardSocket.on('connect', () => {
+  // Namespace /board para la pizarra colaborativa
+  const boardSocket = io('/board', {
+    transports: ['websocket', 'polling'],
+    reconnection: true,
+    reconnectionAttempts: Infinity
+  });
+
+  // Namespace /signaling para la señalización WebRTC
+  const signalingSocket = io('/signaling', {
+    transports: ['websocket', 'polling'],
+    reconnection: true,
+    reconnectionAttempts: Infinity
+  });
+
+  // 2. INICIALIZAR LA PIZARRA (antes del join para no perder init-state)
+  const whiteboard = new Whiteboard('whiteboard', 'cursor-layer', boardSocket, {
+    username,
+    color: userColor
+  });
+
+  function joinBoardRoom() {
     console.log('[App] Conectado al Namespace /board con socket ID:', boardSocket.id);
     boardSocket.emit('join-room', {
       roomId,
       username,
       userColor
     });
-  });
+  }
 
-  // 2. INICIALIZAR LA PIZARRA
-  const whiteboard = new Whiteboard('whiteboard', 'cursor-layer', boardSocket, {
-    username,
-    color: userColor
-  });
+  boardSocket.on('connect', joinBoardRoom);
+  if (boardSocket.connected) joinBoardRoom();
 
   // 3. INICIALIZAR WEBRTC
   let webrtcManager = null;
+  let signalingReady = false;
   signalingSocket.on('connect', () => {
     console.log('[App] Conectado al Namespace /signaling con socket ID:', signalingSocket.id);
     if (!webrtcManager) {
       webrtcManager = new WebRTCManager(signalingSocket, roomId, username);
       setupWebRTCUIControls(webrtcManager);
+    } else if (signalingReady) {
+      webrtcManager.reconnect();
+      showToast('Reconectado a la llamada');
     }
+    signalingReady = true;
+  });
+
+  signalingSocket.on('disconnect', () => {
+    showToast('Se perdió la conexión. Reintentando…');
   });
 
   // 4. CONFIGURAR LA BARRA DE HERRAMIENTAS (TOOLBAR)
   setupToolbarControls(whiteboard);
+  setupMobileChromeControls();
 
   window.addEventListener('keydown', (e) => {
     const tag = document.activeElement && document.activeElement.tagName;
@@ -207,13 +227,55 @@ function setupToolbarControls(whiteboard) {
   }
 }
 
+function setupMobileChromeControls() {
+  const meetPanel = document.getElementById('meet-panel');
+  const toolbar = document.getElementById('toolbar');
+  const btnMeet = document.getElementById('btn-toggle-meet-ui');
+  const btnTools = document.getElementById('btn-toggle-tools-ui');
+  const isMobile = () => window.matchMedia('(max-width: 768px)').matches;
+
+  const syncToggleState = () => {
+    if (btnMeet) {
+      const hidden = meetPanel?.classList.contains('is-hidden');
+      btnMeet.classList.toggle('active', !hidden);
+      btnMeet.setAttribute('aria-pressed', String(!hidden));
+    }
+    if (btnTools) {
+      const hidden = toolbar?.classList.contains('is-hidden');
+      btnTools.classList.toggle('active', !hidden);
+      btnTools.setAttribute('aria-pressed', String(!hidden));
+    }
+  };
+
+  if (isMobile()) {
+    meetPanel?.classList.add('minimized');
+  }
+
+  btnMeet?.addEventListener('click', () => {
+    if (!meetPanel) return;
+    const willShow = meetPanel.classList.contains('is-hidden');
+    meetPanel.classList.toggle('is-hidden', !willShow);
+    if (willShow) meetPanel.classList.remove('minimized');
+    syncToggleState();
+  });
+
+  btnTools?.addEventListener('click', () => {
+    toolbar?.classList.toggle('is-hidden');
+    syncToggleState();
+  });
+
+  syncToggleState();
+}
+
 // Enlace de controles para la videollamada WebRTC
 function setupWebRTCUIControls(webrtcManager) {
   const micBtn = document.getElementById('btn-toggle-mic');
   const camBtn = document.getElementById('btn-toggle-cam');
   const screenBtn = document.getElementById('btn-toggle-screen');
   const togglePanelBtn = document.getElementById('btn-toggle-panel');
+  const hidePanelBtn = document.getElementById('btn-hide-panel');
   const meetPanel = document.getElementById('meet-panel');
+  const btnMeet = document.getElementById('btn-toggle-meet-ui');
 
   if (micBtn) {
     micBtn.addEventListener('click', () => webrtcManager.toggleAudio());
@@ -227,9 +289,27 @@ function setupWebRTCUIControls(webrtcManager) {
     screenBtn.addEventListener('click', () => webrtcManager.toggleScreenShare());
   }
 
+  const leaveBtn = document.getElementById('btn-leave-call');
+  if (leaveBtn) {
+    leaveBtn.addEventListener('click', () => {
+      if (confirm('¿Salir de la sala?')) webrtcManager.leaveCall();
+    });
+  }
+
   if (togglePanelBtn && meetPanel) {
     togglePanelBtn.addEventListener('click', () => {
+      meetPanel.classList.remove('is-hidden');
       meetPanel.classList.toggle('minimized');
+      btnMeet?.classList.add('active');
+      btnMeet?.setAttribute('aria-pressed', 'true');
+    });
+  }
+
+  if (hidePanelBtn && meetPanel) {
+    hidePanelBtn.addEventListener('click', () => {
+      meetPanel.classList.add('is-hidden');
+      btnMeet?.classList.remove('active');
+      btnMeet?.setAttribute('aria-pressed', 'false');
     });
   }
 }

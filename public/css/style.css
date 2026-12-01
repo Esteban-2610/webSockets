@@ -506,6 +506,21 @@
   display: none;
 }
 
+.meet-panel.is-hidden,
+.toolbar-dock.is-hidden {
+  display: none !important;
+}
+
+.meet-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.mobile-chrome {
+  display: none;
+}
+
 .meet-panel-header {
   padding: 10px 14px;
   display: flex;
@@ -935,7 +950,7 @@
   .join-input-row input,
   .btn {
     min-height: 44px;
-    font-size: 16px; /* evita zoom automático en iOS */
+    font-size: 16px;
   }
 
   .color-options {
@@ -953,11 +968,10 @@
   }
 
   .room-header {
-    height: auto;
-    min-height: 52px;
-    padding: 8px 10px;
+    height: 52px;
+    padding: 0 10px;
     gap: 8px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
 
   .header-left,
@@ -968,7 +982,6 @@
   .header-left {
     flex: 1 1 auto;
     min-width: 0;
-    flex-wrap: wrap;
   }
 
   .header-logo .logo-text {
@@ -978,10 +991,11 @@
   .room-tag {
     max-width: 100%;
     padding: 4px 8px;
+    min-width: 0;
   }
 
   .tag-code {
-    max-width: 120px;
+    max-width: 110px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1000,20 +1014,53 @@
     padding: 8px 12px;
   }
 
+  .mobile-chrome {
+    display: flex;
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 25;
+    gap: 8px;
+  }
+
+  .chrome-fab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.96);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-md);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .chrome-fab.active {
+    background: #e8f0fe;
+    border-color: #c2d7f7;
+    color: var(--primary);
+  }
+
   .meet-panel {
-    top: auto;
-    right: 8px;
-    left: 8px;
-    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
-    width: auto;
-    max-height: 42vh;
+    top: 58px;
+    right: 10px;
+    left: auto;
+    bottom: auto;
+    width: min(280px, calc(100vw - 20px));
+    max-height: min(46vh, 360px);
   }
 
   .meet-panel.minimized {
-    width: auto;
+    width: 168px;
+    height: 44px;
     left: auto;
-    right: 8px;
-    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+    right: 10px;
+    top: 58px;
+    bottom: auto;
   }
 
   .video-grid {
@@ -1032,12 +1079,15 @@
   }
 
   .toolbar-dock {
-    left: 8px;
-    right: 8px;
+    left: 10px;
+    right: 10px;
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     transform: none;
     width: auto;
     max-width: none;
+    max-height: 34vh;
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
     padding: 8px 10px;
     gap: 8px;
     flex-wrap: wrap;
@@ -1061,12 +1111,19 @@
     justify-content: center;
   }
 
+  .brush-size-control {
+    width: 100%;
+    justify-content: center;
+  }
+
   .brush-size-control input[type="range"] {
-    width: 72px;
+    flex: 1;
+    max-width: 180px;
+    width: auto;
   }
 
   .toast {
-    bottom: calc(160px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
     left: 12px;
     right: 12px;
     transform: translateY(24px);
@@ -1088,13 +1145,20 @@
     font-size: 18px;
   }
 
-  .meet-panel {
-    bottom: calc(120px + env(safe-area-inset-bottom, 0px));
-    max-height: 36vh;
+  .chrome-fab span {
+    display: none;
   }
 
-  .meet-panel.minimized {
-    bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+  .chrome-fab {
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .meet-panel {
+    width: min(250px, calc(100vw - 20px));
+    max-height: 40vh;
   }
 
   .video-grid {
@@ -1109,53 +1173,28 @@
     height: 36px;
     font-size: 14px;
   }
-
-  .toolbar-dock {
-    gap: 4px;
-    padding: 6px 8px;
-  }
-
-  .tool-group,
-  .action-group,
-  .color-palette {
-    gap: 4px;
-  }
-
-  .brush-size-control {
-    width: 100%;
-    justify-content: center;
-    order: 10;
-  }
-
-  .brush-size-control input[type="range"] {
-    flex: 1;
-    max-width: 180px;
-  }
 }
 
 @media (max-width: 768px) and (orientation: landscape) {
-  .meet-panel {
+  .mobile-chrome {
     top: 8px;
     right: 8px;
-    left: auto;
-    bottom: auto;
-    width: min(240px, 42vw);
-    max-height: calc(100vh - 72px);
   }
 
-  .meet-panel.minimized {
-    left: auto;
+  .meet-panel {
+    top: 56px;
     right: 8px;
-    bottom: auto;
+    width: min(220px, 40vw);
+    max-height: calc(100dvh - 72px);
   }
 
   .toolbar-dock {
-    left: 50%;
+    left: 8px;
     right: auto;
-    transform: translateX(-50%);
-    max-width: calc(100vw - 260px);
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    width: min(520px, calc(100vw - 240px));
+    max-height: none;
     flex-wrap: nowrap;
     overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
   }
 }

@@ -50,7 +50,17 @@ function initBoardNamespace(boardNs) {
       // Notificar a los demás usuarios de la sala
       socket.to(roomId).emit('user-joined', currentUser);
 
-      console.log(`[Board / ${roomId}] Usuario unido: ${currentUser.username} (${socket.id})`);
+      console.log(`[Board / ${roomId}] Usuario unido: ${currentUser.username} (${socket.id}). En sala: ${room.users.size}`);
+    });
+
+    // Re-sincronizar estado (reconexión, iOS background, etc.)
+    socket.on('sync-request', () => {
+      if (!currentRoom) return;
+      const room = getOrCreateRoom(currentRoom);
+      socket.emit('init-state', {
+        strokes: room.strokes,
+        users: Array.from(room.users.values()).filter(u => u.id !== socket.id)
+      });
     });
 
     // Eventos de dibujo en tiempo real
@@ -75,7 +85,8 @@ function initBoardNamespace(boardNs) {
 
       const stroke = {
         ...data.stroke,
-        userId: socket.id
+        userId: socket.id,
+        norm: true
       };
 
       if (stroke.id && skippedStrokes.has(stroke.id)) {
@@ -156,9 +167,15 @@ function initBoardNamespace(boardNs) {
           username: currentUser?.username
         });
 
-        // Limpiar la sala si ya no queda nadie después de un tiempo
         if (room.users.size === 0) {
-          // Opcional: conservar historial o limpiar tras inactividad
+          const emptyRoom = currentRoom;
+          setTimeout(() => {
+            const stillEmpty = roomStates.get(emptyRoom);
+            if (stillEmpty && stillEmpty.users.size === 0) {
+              roomStates.delete(emptyRoom);
+              console.log(`[Board] Sala vacía eliminada: ${emptyRoom}`);
+            }
+          }, 30000);
         }
       }
       console.log(`[Board] Usuario desconectado: ${currentUser?.username || socket.id}`);

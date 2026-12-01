@@ -34,6 +34,7 @@ class Whiteboard {
     this.previewCanvas.style.zIndex = '5';
     this.canvas.parentElement.insertBefore(this.previewCanvas, this.cursorLayer);
 
+    this.sizeRef = 900;
     this.initCanvasSize();
     this.bindEvents();
     this.setupSocketEvents();
@@ -43,13 +44,23 @@ class Whiteboard {
     const dpr = window.devicePixelRatio || 1;
     const rect = this.canvas.parentElement.getBoundingClientRect();
 
-    if ((rect.width < 2 || rect.height < 2) && attempt < 10) {
+    if ((rect.width < 2 || rect.height < 2) && attempt < 20) {
       requestAnimationFrame(() => this.initCanvasSize(attempt + 1));
       return;
     }
 
-    this.width = rect.width;
-    this.height = rect.height;
+    const nextW = Math.max(1, rect.width);
+    const nextH = Math.max(1, rect.height);
+    if (
+      Math.abs(nextW - (this.width || 0)) < 0.5 &&
+      Math.abs(nextH - (this.height || 0)) < 0.5 &&
+      this.canvas.width > 1
+    ) {
+      return;
+    }
+
+    this.width = nextW;
+    this.height = nextH;
 
     this.canvas.width = Math.max(1, Math.round(this.width * dpr));
     this.canvas.height = Math.max(1, Math.round(this.height * dpr));
@@ -75,11 +86,32 @@ class Whiteboard {
     };
   }
 
+  usesNorm(stroke, x = 0, y = 0) {
+    if (stroke && stroke.norm) return true;
+    return x >= 0 && x <= 1.0001 && y >= 0 && y <= 1.0001;
+  }
+
   toPx(stroke, x, y) {
-    if (stroke && stroke.norm) {
+    if (this.usesNorm(stroke, x, y)) {
       return { x: x * this.width, y: y * this.height };
     }
     return { x, y };
+  }
+
+  strokeWidth(stroke) {
+    const minSide = Math.min(this.width || this.sizeRef, this.height || this.sizeRef);
+    if (stroke && stroke.sizeNorm != null) {
+      return Math.max(1, stroke.sizeNorm * minSide);
+    }
+    if (stroke && stroke.norm) {
+      return Math.max(1, (stroke.size || 4) * (minSide / this.sizeRef));
+    }
+    return Math.max(1, stroke?.size || 4);
+  }
+
+  localSizeNorm() {
+    const size = this.currentTool === 'eraser' ? this.currentSize * 2 : this.currentSize;
+    return size / this.sizeRef;
   }
 
   getCoordinates(e) {
@@ -92,13 +124,23 @@ class Whiteboard {
   }
 
   bindEvents() {
-    window.addEventListener('resize', () => {
+    const scheduleResize = () => {
       clearTimeout(this.resizeTimer);
       this.resizeTimer = setTimeout(() => this.initCanvasSize(), 80);
-    });
+    };
+
+    window.addEventListener('resize', scheduleResize);
+    window.visualViewport?.addEventListener('resize', scheduleResize);
+    window.visualViewport?.addEventListener('scroll', scheduleResize);
+
+    if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
+      this.resizeObserver = new ResizeObserver(scheduleResize);
+      this.resizeObserver.observe(this.canvas.parentElement);
+    }
 
     this.canvas.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
+      e.preventDefault();
       this.canvas.setPointerCapture(e.pointerId);
       this.handleStart(e);
     });
@@ -122,6 +164,13 @@ class Whiteboard {
     this.canvas.addEventListener('pointerleave', () => {
       this.socket.volatile.emit('cursor-move', { x: -1, y: -1 });
     });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        this.initCanvasSize();
+        this.socket.emit('sync-request');
+      }
+    });
   }
 
   newStrokeId() {
@@ -134,12 +183,14 @@ class Whiteboard {
     this.isDrawing = true;
     this.pendingPoints = [];
 
+    const size = this.currentTool === 'eraser' ? this.currentSize * 2 : this.currentSize;
     this.currentStroke = {
       id: this.newStrokeId(),
       userId: this.socket.id,
       tool: this.currentTool,
       color: this.currentColor,
-      size: this.currentTool === 'eraser' ? this.currentSize * 2 : this.currentSize,
+      size,
+      sizeNorm: this.localSizeNorm(),
       norm: true,
       points: [{ x: norm.x, y: norm.y }],
       shape: null
@@ -150,6 +201,7 @@ class Whiteboard {
       tool: this.currentStroke.tool,
       color: this.currentStroke.color,
       size: this.currentStroke.size,
+      sizeNorm: this.currentStroke.sizeNorm,
       x: norm.x,
       y: norm.y
     });
@@ -277,7 +329,7 @@ class Whiteboard {
     if (!stroke) return;
     ctx.save();
     ctx.globalCompositeOperation = stroke.tool === 'eraser' ? 'destination-out' : 'source-over';
-    ctx.lineWidth = stroke.size;
+    ctx.lineWidth = this.strokeWidth(stroke);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = stroke.color;
@@ -312,7 +364,7 @@ class Whiteboard {
       this.previewCtx.globalAlpha = 0.35;
       this.previewCtx.strokeStyle = '#e53935';
       this.previewCtx.fillStyle = '#e53935';
-      this.previewCtx.lineWidth = stroke.size;
+      this.previewCtx.lineWidth = this.strokeWidth(stroke);
       this.previewCtx.lineCap = 'round';
       this.previewCtx.lineJoin = 'round';
       const pixels = (stroke.points || []).map((point) => this.toPx(stroke, point.x, point.y));
@@ -325,8 +377,13 @@ class Whiteboard {
 
   setupSocketEvents() {
     this.socket.on('init-state', ({ strokes, users }) => {
-      this.allStrokes = strokes || [];
+      this.allStrokes = (strokes || []).map((stroke) => ({
+        ...stroke,
+        norm: true
+      }));
+      this.initCanvasSize();
       this.redrawAll();
+      this.redrawPreview();
       (users || []).forEach((user) => {
         this.updateRemoteCursor(user.id, user.username, user.color, user.x, user.y);
       });
@@ -339,6 +396,7 @@ class Whiteboard {
         tool: data.tool,
         color: data.color,
         size: data.size,
+        sizeNorm: data.sizeNorm,
         norm: true,
         points: [{ x: data.x, y: data.y }],
         shape: null
@@ -358,9 +416,10 @@ class Whiteboard {
     this.socket.on('draw-end', ({ userId, stroke }) => {
       this.remoteStrokes.delete(userId);
       if (stroke && !this.allStrokes.some((item) => item.id === stroke.id)) {
-        this.allStrokes.push(stroke);
-        if (stroke.tool === 'eraser') this.redrawAll();
-        else this.drawStroke(this.ctx, stroke);
+        const normalized = { ...stroke, norm: true };
+        this.allStrokes.push(normalized);
+        if (normalized.tool === 'eraser') this.redrawAll();
+        else this.drawStroke(this.ctx, normalized);
       }
       this.redrawPreview();
     });

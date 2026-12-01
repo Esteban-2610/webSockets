@@ -127,12 +127,15 @@ async function start() {
   });
 
   const httpServer = http.createServer(app);
-  const io = new Server(httpServer, {
+  const ioOptions = {
     cors: {
       origin: '*',
       methods: ['GET', 'POST']
-    }
-  });
+    },
+    transports: ['websocket', 'polling'],
+    allowEIO3: true
+  };
+  const io = new Server(httpServer, ioOptions);
 
   const boardNs = io.of('/board');
   initBoardNamespace(boardNs);
@@ -144,7 +147,8 @@ async function start() {
   try {
     const credentials = await ensureCertificate(localIps.map((net) => net.address));
     httpsServer = https.createServer(credentials, app);
-    io.engine.attach(httpsServer);
+    // Mismo Engine.IO en HTTP y HTTPS para que PC y móvil compartan salas
+    io.engine.attach(httpsServer, ioOptions);
     io.attachServe(httpsServer);
     httpsReady = true;
   } catch (err) {
