@@ -10,7 +10,7 @@ const { initBoardNamespace } = require('./namespaces/boardNamespace');
 const { initSignalingNamespace } = require('./namespaces/signalingNamespace');
 
 const app = express();
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT) || 3002;
 const HTTPS_PORT = Number(process.env.HTTPS_PORT) || 3443;
 
 function isIPv4(net) {
